@@ -1,0 +1,107 @@
+name: Watchdog
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-box-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (watchdog checker + services.json)
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch beat and watchdog-state branches
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          mkdir -p beat
+          if git ls-remote --exit-code --heads "$REPO_URL" beat >/dev/null 2>&1; then
+            git clone --branch beat --single-branch --depth 1 "$REPO_URL" beat_repo
+            cp beat_repo/beat.json beat/beat.json
+          else
+            echo "Branch 'beat' does not exist yet."
+          fi
+
+          if git ls-remote --exit-code --heads "$REPO_URL" watchdog-state >/dev/null 2>&1; then
+            git clone --branch watchdog-state --single-branch --depth 1 "$REPO_URL" state
+          else
+            git init state
+            git -C state checkout --orphan watchdog-state
+            git -C state remote add origin "$REPO_URL"
+          fi
+
+      - name: Evaluate heartbeats
+        run: |
+          set -euo pipefail
+          python3 repo/watchdog/check.py \
+            --beat beat/beat.json \
+            --state state/state.json \
+            --services repo/services.json \
+            --out-state state/state.json \
+            --out-alerts alerts.txt
+
+      - name: Send Telegram alerts on transitions
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          OPS_CHAT_ID: ${{ secrets.OPS_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [ ! -s alerts.txt ]; then
+            echo "No transitions; no Telegram alerts to send."
+            exit 0
+          fi
+          if [ -z "${TELEGRAM_TOKEN:-}" ] || [ -z "${OPS_CHAT_ID:-}" ]; then
+            echo "Missing TELEGRAM_TOKEN or OPS_CHAT_ID secret." >&2
+            exit 1
+          fi
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${OPS_CHAT_ID}" \
+              --data-urlencode "text=${line}" >/dev/null
+          done < alerts.txt
+
+      - name: Commit updated watchdog state
+        run: |
+          set -euo pipefail
+          cd state
+          git config user.name "cloud-box-watchdog"
+          git config user.email "cloud-box-watchdog@users.noreply.github.com"
+          git add state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update watchdog state"
+            git push origin watchdog-state
+          else
+            echo "Watchdog state unchanged."
+          fi
+
+      - name: Monthly keepalive (GitHub disables schedules in repos idle for 60 days)
+        run: |
+          set -euo pipefail
+          cd repo
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 30 * 24 * 3600 )) ]; then
+            git config user.name "cloud-box-watchdog"
+            git config user.email "cloud-box-watchdog@users.noreply.github.com"
+            git commit --allow-empty -m "keepalive"
+            git push
+          fi
