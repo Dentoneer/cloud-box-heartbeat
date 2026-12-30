@@ -1,4 +1,6 @@
 {
   "box": "up",
-  "services": {}
+  "services": {
+    "arlo-smart-alerts": "up"
+  }
 }
