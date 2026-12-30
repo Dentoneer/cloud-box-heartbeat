@@ -1,1 +1,5 @@
-{}
+{
+  "arlo-smart-alerts": {
+    "heartbeat_max_age_s": 600
+  }
+}
