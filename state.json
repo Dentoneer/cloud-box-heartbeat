@@ -1,6 +1,8 @@
 {
   "box": "up",
   "services": {
-    "arlo-smart-alerts": "up"
+    "arlo-smart-alerts": "up",
+    "edge": "up",
+    "home-hub": "down"
   }
 }
