@@ -3,6 +3,7 @@
   "services": {
     "arlo-smart-alerts": "up",
     "edge": "up",
-    "home-hub": "down"
+    "home-hub": "up",
+    "offsite": "up"
   }
 }
