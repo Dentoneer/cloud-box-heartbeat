@@ -2,7 +2,13 @@
   "arlo-smart-alerts": {
     "heartbeat_max_age_s": 600
   },
+  "edge": {
+    "heartbeat_max_age_s": 600
+  },
   "home-hub": {
     "heartbeat_max_age_s": 600
+  },
+  "offsite": {
+    "heartbeat_max_age_s": 129600
   }
 }
